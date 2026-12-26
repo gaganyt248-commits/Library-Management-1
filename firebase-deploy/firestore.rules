@@ -1,0 +1,163 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isActiveUser() {
+      return isSignedIn() && userDoc().data.accountStatus == 'ACTIVE';
+    }
+
+    function roleClaim() {
+      return request.auth.token.role;
+    }
+
+    function isAdmin() {
+      return isActiveUser() && roleClaim() == 'ADMIN';
+    }
+
+    function isTeacher() {
+      return isActiveUser() && (roleClaim() == 'TEACHER' || roleClaim() == 'ADMIN');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function unchanged(field) {
+      return request.resource.data[field] == resource.data[field];
+    }
+
+    // Users collection: PII isolated, roles and statuses immutable by non-admins
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin() || (isTeacher() && resource.data.accountRole == 'STUDENT');
+
+      // Direct client creation cannot elevate role or status; prefer Cloud Functions registerStudent/registerTeacher
+      allow create: if isOwner(userId)
+        && request.resource.data.accountRole == 'STUDENT'
+        && request.resource.data.accountStatus == 'ACTIVE'
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && request.resource.data.fullName.size() <= 120
+        && request.resource.data.email == request.auth.token.email;
+
+      // Users may only update their own fullName; role/status changes require Admin SDK / Cloud Functions
+      allow update: if isOwner(userId)
+        && isActiveUser()
+        && unchanged('accountRole')
+        && unchanged('accountStatus')
+        && unchanged('email')
+        && unchanged('createdAt')
+        && request.resource.data.keys().hasOnly(['fullName', 'email', 'studentId', 'employeeId', 'accountRole', 'accountStatus', 'createdAt']);
+
+      allow delete: if isAdmin();
+    }
+
+    // Books collection: public read only for approved catalog items
+    match /books/{bookId} {
+      allow read: if resource.data.availabilityStatus in ['AVAILABLE', 'BORROWED', 'EXCHANGED']
+        || isTeacher()
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+      // Donations must begin in PENDING_APPROVAL owned by the caller
+      allow create: if isActiveUser()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.availabilityStatus == 'PENDING_APPROVAL'
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 2
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.condition in ['New', 'Like New', 'Good', 'Fair'];
+
+      // Owners may only toggle availableForExchange on their own approved books; availability changes happen via Cloud Functions
+      allow update: if (isActiveUser()
+          && resource.data.ownerId == request.auth.uid
+          && unchanged('ownerId')
+          && unchanged('availabilityStatus')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['availableForExchange']))
+        || isAdmin();
+
+      allow delete: if isAdmin() && resource.data.availabilityStatus != 'BORROWED';
+    }
+
+    // Donations: students create their own PENDING donation; cannot self-approve
+    match /donations/{donationId} {
+      allow read: if (isSignedIn() && resource.data.donorId == request.auth.uid) || isTeacher();
+
+      allow create: if isActiveUser()
+        && request.resource.data.donorId == request.auth.uid
+        && request.resource.data.approvalStatus == 'PENDING'
+        && request.resource.data.bookId is string;
+
+      // Approval/rejection must go through trusted Cloud Function `reviewDonation`
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Borrow requests: private to borrower and staff; approvals use atomic transaction Cloud Function
+    match /borrowRequests/{requestId} {
+      allow read: if (isSignedIn() && resource.data.studentId == request.auth.uid) || isTeacher();
+      allow create: if isActiveUser()
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.status == 'PENDING'
+        && get(/databases/$(database)/documents/books/$(request.resource.data.bookId)).data.availabilityStatus == 'AVAILABLE';
+      // Transitions (approve, reject, return) enforced strictly via Cloud Functions
+      allow update, delete: if false;
+    }
+
+    // Physical book returns
+    match /returns/{returnId} {
+      allow read: if (isSignedIn() && resource.data.studentId == request.auth.uid) || isTeacher();
+      allow create, update, delete: if false; // Managed via Cloud Functions
+    }
+
+    // Book exchanges
+    match /exchanges/{exchangeId} {
+      allow read: if (isSignedIn() && (resource.data.requesterId == request.auth.uid || resource.data.ownerId == request.auth.uid))
+        || isTeacher();
+      allow create: if isActiveUser()
+        && request.resource.data.requesterId == request.auth.uid
+        && request.resource.data.status == 'PENDING';
+      allow update, delete: if false; // Finalized via Cloud Functions
+    }
+
+    // Notifications: users read and mark only their own notifications read
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);
+      allow create, delete: if false;
+    }
+
+    // Activity logs: append-only via Admin SDK / Cloud Functions; readable by Admins only
+    match /activityLogs/{logId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Reviews: public read, active users create their own
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isActiveUser()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && request.resource.data.comment is string
+        && request.resource.data.comment.size() >= 4
+        && request.resource.data.comment.size() <= 400;
+      allow update, delete: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+    }
+
+    // Deny all unmatched paths by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,490 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'gaganfact248@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isSignedIn() && hasUserDoc() && userProfile().accountStatus == 'ACTIVE';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (isActiveUser() && userProfile().accountRole == 'ADMIN');
+    }
+
+    function isTeacher() {
+      return isAdmin() || (isActiveUser() && userProfile().accountRole == 'TEACHER');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // --- Validation Blueprints (No existing()/diff() inside these helpers) ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['fullName', 'email', 'accountRole', 'accountStatus', 'createdAt'])
+        && data.keys().hasOnly(['fullName', 'email', 'studentId', 'employeeId', 'accountRole', 'accountStatus', 'createdAt', 'updatedAt'])
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && (!('studentId' in data) || (data.studentId is string && data.studentId.size() <= 40))
+        && (!('employeeId' in data) || (data.employeeId is string && data.employeeId.size() <= 40))
+        && data.accountRole in ['STUDENT', 'TEACHER', 'ADMIN']
+        && data.accountStatus in ['ACTIVE', 'PENDING', 'SUSPENDED', 'REJECTED']
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
+    }
+
+    function isValidBook(data) {
+      return data.keys().hasAll([
+          'title', 'author', 'isbn', 'category', 'description',
+          'condition', 'availabilityStatus', 'ownerId', 'ownerName',
+          'availableForExchange', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'author', 'isbn', 'category', 'description',
+          'coverImageUrl', 'coverTone', 'condition', 'availabilityStatus',
+          'ownerId', 'ownerName', 'availableForExchange', 'popular',
+          'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.author is string && data.author.size() >= 2 && data.author.size() <= 120
+        && data.isbn is string && data.isbn.size() >= 10 && data.isbn.size() <= 30
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 500
+        && (!('coverImageUrl' in data) || (data.coverImageUrl is string && data.coverImageUrl.size() <= 400))
+        && (!('coverTone' in data) || data.coverTone in ['forest', 'sage', 'slate', 'sand'])
+        && data.condition in ['New', 'Like New', 'Good', 'Fair']
+        && data.availabilityStatus in ['PENDING_APPROVAL', 'AVAILABLE', 'BORROWED', 'EXCHANGED', 'REJECTED']
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 120
+        && data.availableForExchange is bool
+        && (!('popular' in data) || data.popular is bool)
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
+    }
+
+    function isValidDonation(data) {
+      return data.keys().hasAll(['bookId', 'bookTitle', 'donorId', 'donorName', 'approvalStatus', 'createdAt'])
+        && data.keys().hasOnly([
+          'bookId', 'bookTitle', 'donorId', 'donorName', 'approvalStatus',
+          'reviewedBy', 'reviewedByName', 'reviewedAt', 'reviewNote', 'createdAt'
+        ])
+        && isValidId(data.bookId)
+        && data.bookTitle is string && data.bookTitle.size() >= 2 && data.bookTitle.size() <= 160
+        && isValidId(data.donorId)
+        && data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 120
+        && data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED']
+        && (!('reviewedBy' in data) || isValidId(data.reviewedBy))
+        && (!('reviewedByName' in data) || (data.reviewedByName is string && data.reviewedByName.size() <= 120))
+        && (!('reviewedAt' in data) || (data.reviewedAt is string && data.reviewedAt.size() <= 40))
+        && (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 300))
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidBorrowRequest(data) {
+      return data.keys().hasAll(['bookId', 'bookTitle', 'bookAuthor', 'studentId', 'studentName', 'status', 'requestedAt'])
+        && data.keys().hasOnly([
+          'bookId', 'bookTitle', 'bookAuthor', 'studentId', 'studentName', 'status',
+          'requestedAt', 'approvedBy', 'approvedByName', 'approvedAt', 'dueDate', 'returnedAt'
+        ])
+        && isValidId(data.bookId)
+        && data.bookTitle is string && data.bookTitle.size() >= 2 && data.bookTitle.size() <= 160
+        && data.bookAuthor is string && data.bookAuthor.size() >= 2 && data.bookAuthor.size() <= 120
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 120
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED', 'RETURN_REQUESTED', 'RETURNED']
+        && data.requestedAt is string && data.requestedAt.size() <= 40
+        && (!('approvedBy' in data) || isValidId(data.approvedBy))
+        && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))
+        && (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 40))
+        && (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 40))
+        && (!('returnedAt' in data) || (data.returnedAt is string && data.returnedAt.size() <= 40));
+    }
+
+    function isValidReturnRecord(data) {
+      return data.keys().hasAll(['borrowRequestId', 'bookId', 'bookTitle', 'studentId', 'studentName', 'returnStatus', 'requestedAt'])
+        && data.keys().hasOnly([
+          'borrowRequestId', 'bookId', 'bookTitle', 'studentId', 'studentName',
+          'returnStatus', 'requestedAt', 'confirmedBy', 'confirmedByName', 'returnedAt'
+        ])
+        && isValidId(data.borrowRequestId)
+        && isValidId(data.bookId)
+        && data.bookTitle is string && data.bookTitle.size() >= 2 && data.bookTitle.size() <= 160
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 120
+        && data.returnStatus in ['PENDING', 'CONFIRMED', 'REJECTED']
+        && data.requestedAt is string && data.requestedAt.size() <= 40
+        && (!('confirmedBy' in data) || isValidId(data.confirmedBy))
+        && (!('confirmedByName' in data) || (data.confirmedByName is string && data.confirmedByName.size() <= 120))
+        && (!('returnedAt' in data) || (data.returnedAt is string && data.returnedAt.size() <= 40));
+    }
+
+    function isValidExchange(data) {
+      return data.keys().hasAll([
+          'offeredBookId', 'offeredBookTitle', 'requestedBookId', 'requestedBookTitle',
+          'requesterId', 'requesterName', 'ownerId', 'ownerName', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'offeredBookId', 'offeredBookTitle', 'requestedBookId', 'requestedBookTitle',
+          'requesterId', 'requesterName', 'ownerId', 'ownerName', 'note',
+          'status', 'reviewedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.offeredBookId)
+        && data.offeredBookTitle is string && data.offeredBookTitle.size() >= 2 && data.offeredBookTitle.size() <= 160
+        && isValidId(data.requestedBookId)
+        && data.requestedBookTitle is string && data.requestedBookTitle.size() >= 2 && data.requestedBookTitle.size() <= 160
+        && isValidId(data.requesterId)
+        && data.requesterName is string && data.requesterName.size() >= 2 && data.requesterName.size() <= 120
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 120
+        && (!('note' in data) || (data.note is string && data.note.size() <= 280))
+        && data.status in ['PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED']
+        && (!('reviewedBy' in data) || isValidId(data.reviewedBy))
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'title', 'message', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'title', 'message', 'isRead', 'createdAt'])
+        && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 400
+        && data.isRead is bool
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['userId', 'userName', 'userRole', 'action', 'description', 'timestamp'])
+        && data.keys().hasOnly(['userId', 'userName', 'userRole', 'action', 'description', 'timestamp'])
+        && data.userId is string && data.userId.size() <= 128
+        && data.userName is string && data.userName.size() <= 120
+        && data.userRole in ['STUDENT', 'TEACHER', 'ADMIN', 'SYSTEM']
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 80
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 400
+        && data.timestamp is string && data.timestamp.size() <= 40;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['bookId', 'userId', 'userName', 'rating', 'comment', 'createdAt'])
+        && data.keys().hasOnly(['bookId', 'userId', 'userName', 'rating', 'comment', 'createdAt'])
+        && isValidId(data.bookId)
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 2 && data.userName.size() <= 120
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 4 && data.comment.size() <= 400
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['name', 'email', 'subject', 'message', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'subject', 'message', 'createdAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.subject is string && data.subject.size() <= 120
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 1000
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    // --- Collection Rules ---
+
+    // Startup connection probe doc (read-only)
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Users (PII isolated: owner, admin, or active teacher reading student rows)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || (isTeacher() && existing().accountRole == 'STUDENT'));
+      allow list: if isAdmin() || (isTeacher() && existing().accountRole == 'STUDENT') || (isEmailVerified() && existing().email == request.auth.token.email);
+
+      allow create: if isValidId(userId)
+        && isEmailVerified()
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().email == request.auth.token.email
+        && (
+          (isBootstrapAdmin() && incoming().accountRole == 'ADMIN' && incoming().accountStatus == 'ACTIVE')
+          || (incoming().accountRole == 'STUDENT' && incoming().accountStatus == 'ACTIVE')
+          || (incoming().accountRole == 'TEACHER' && incoming().accountStatus == 'PENDING')
+        );
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidUser(incoming())
+        && (
+          (isOwner(userId)
+            && isActiveUser()
+            && incoming().email == existing().email
+            && incoming().accountRole == existing().accountRole
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'studentId', 'employeeId', 'updatedAt']))
+          || (isAdmin()
+            && existing().accountRole != 'ADMIN'
+            && incoming().accountRole in ['STUDENT', 'TEACHER']
+            && incoming().email == existing().email
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['accountRole', 'accountStatus', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin() && existing().accountRole != 'ADMIN';
+    }
+
+    // Books catalog
+    match /books/{bookId} {
+      allow get: if isValidId(bookId) && (
+        existing().availabilityStatus in ['AVAILABLE', 'BORROWED', 'EXCHANGED']
+        || isTeacher()
+        || (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if existing().availabilityStatus in ['AVAILABLE', 'BORROWED', 'EXCHANGED']
+        || isTeacher()
+        || (isSignedIn() && existing().ownerId == request.auth.uid);
+
+      allow create: if isValidId(bookId)
+        && isSignedIn()
+        && isValidBook(incoming())
+        && isActiveUser()
+        && (
+          (incoming().ownerId == request.auth.uid && incoming().availabilityStatus == 'PENDING_APPROVAL')
+          || (isAdmin() && incoming().availabilityStatus == 'AVAILABLE')
+        );
+
+      allow update: if isValidId(bookId)
+        && isSignedIn()
+        && isValidBook(incoming())
+        && isActiveUser()
+        && (
+          (existing().ownerId == request.auth.uid
+            && incoming().ownerId == existing().ownerId
+            && incoming().availabilityStatus == existing().availabilityStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly(['availableForExchange', 'updatedAt']))
+          || (isTeacher()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['availabilityStatus', 'ownerId', 'ownerName', 'availableForExchange', 'updatedAt']))
+          || isAdmin()
+        );
+
+      allow delete: if isValidId(bookId) && isAdmin() && existing().availabilityStatus != 'BORROWED';
+    }
+
+    // Donations
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && isSignedIn() && (existing().donorId == request.auth.uid || isTeacher());
+      allow list: if isSignedIn() && (existing().donorId == request.auth.uid || isTeacher());
+
+      allow create: if isValidId(donationId)
+        && isSignedIn()
+        && isValidDonation(incoming())
+        && isActiveUser()
+        && (
+          (incoming().donorId == request.auth.uid && incoming().approvalStatus == 'PENDING')
+          || (isAdmin() && incoming().approvalStatus == 'APPROVED')
+        );
+
+      allow update: if isValidId(donationId)
+        && isSignedIn()
+        && isValidDonation(incoming())
+        && isTeacher()
+        && existing().approvalStatus == 'PENDING'
+        && (isAdmin() || existing().donorId != request.auth.uid)
+        && incoming().approvalStatus in ['APPROVED', 'REJECTED']
+        && incoming().donorId == existing().donorId
+        && incoming().bookId == existing().bookId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'reviewNote']);
+
+      allow delete: if isValidId(donationId) && isAdmin();
+    }
+
+    // Borrow requests
+    match /borrowRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().studentId == request.auth.uid || isTeacher());
+      allow list: if isSignedIn() && (existing().studentId == request.auth.uid || isTeacher());
+
+      allow create: if isValidId(requestId)
+        && isSignedIn()
+        && isValidBorrowRequest(incoming())
+        && isActiveUser()
+        && incoming().studentId == request.auth.uid
+        && incoming().status == 'PENDING'
+        && get(/databases/$(database)/documents/books/$(incoming().bookId)).data.availabilityStatus == 'AVAILABLE';
+
+      allow update: if isValidId(requestId)
+        && isSignedIn()
+        && isValidBorrowRequest(incoming())
+        && isActiveUser()
+        && incoming().studentId == existing().studentId
+        && incoming().bookId == existing().bookId
+        && incoming().requestedAt == existing().requestedAt
+        && (
+          (existing().studentId == request.auth.uid
+            && existing().status == 'APPROVED'
+            && incoming().status == 'RETURN_REQUESTED'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+          || (isTeacher()
+            && existing().status in ['PENDING', 'APPROVED', 'RETURN_REQUESTED']
+            && incoming().status in ['APPROVED', 'REJECTED', 'RETURNED']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedByName', 'approvedAt', 'dueDate', 'returnedAt']))
+        );
+
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // Return confirmation records
+    match /returns/{returnId} {
+      allow get: if isValidId(returnId) && isSignedIn() && (existing().studentId == request.auth.uid || isTeacher());
+      allow list: if isSignedIn() && (existing().studentId == request.auth.uid || isTeacher());
+
+      allow create: if isValidId(returnId)
+        && isSignedIn()
+        && isValidReturnRecord(incoming())
+        && isActiveUser()
+        && incoming().studentId == request.auth.uid
+        && incoming().returnStatus == 'PENDING';
+
+      allow update: if isValidId(returnId)
+        && isSignedIn()
+        && isValidReturnRecord(incoming())
+        && isTeacher()
+        && existing().returnStatus == 'PENDING'
+        && incoming().returnStatus in ['CONFIRMED', 'REJECTED']
+        && incoming().studentId == existing().studentId
+        && incoming().bookId == existing().bookId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['returnStatus', 'confirmedBy', 'confirmedByName', 'returnedAt']);
+
+      allow delete: if isValidId(returnId) && isAdmin();
+    }
+
+    // Book exchanges
+    match /exchanges/{exchangeId} {
+      allow get: if isValidId(exchangeId) && isSignedIn() && (
+        existing().requesterId == request.auth.uid || existing().ownerId == request.auth.uid || isTeacher()
+      );
+      allow list: if isSignedIn() && (
+        existing().requesterId == request.auth.uid || existing().ownerId == request.auth.uid || isTeacher()
+      );
+
+      allow create: if isValidId(exchangeId)
+        && isSignedIn()
+        && isValidExchange(incoming())
+        && isActiveUser()
+        && incoming().requesterId == request.auth.uid
+        && incoming().status == 'PENDING'
+        && incoming().offeredBookId != incoming().requestedBookId;
+
+      allow update: if isValidId(exchangeId)
+        && isSignedIn()
+        && isValidExchange(incoming())
+        && isActiveUser()
+        && existing().status == 'PENDING'
+        && incoming().requesterId == existing().requesterId
+        && incoming().ownerId == existing().ownerId
+        && incoming().offeredBookId == existing().offeredBookId
+        && incoming().requestedBookId == existing().requestedBookId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'updatedAt'])
+        && (
+          (incoming().status == 'CANCELLED' && (existing().requesterId == request.auth.uid || isTeacher()))
+          || (incoming().status in ['ACCEPTED', 'REJECTED'] && (existing().ownerId == request.auth.uid || isTeacher()))
+        );
+
+      allow delete: if isValidId(exchangeId) && isAdmin();
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isValidId(notificationId)
+        && isSignedIn()
+        && isValidNotification(incoming())
+        && isActiveUser();
+
+      allow update: if isValidId(notificationId)
+        && isSignedIn()
+        && isValidNotification(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+
+    // Append-only Activity Logs (admin-read only)
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(logId)
+        && isSignedIn()
+        && isValidActivityLog(incoming())
+        && incoming().userId == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // Public book reviews
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+
+      allow create: if isValidId(reviewId)
+        && isSignedIn()
+        && isValidReview(incoming())
+        && isActiveUser()
+        && incoming().userId == request.auth.uid;
+
+      allow update: if false;
+      allow delete: if isValidId(reviewId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+    }
+
+    // Public contact inquiries (admin-read only)
+    match /contactMessages/{messageId} {
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(messageId) && isValidContactMessage(incoming());
+
+      allow update: if false;
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+  }
+}

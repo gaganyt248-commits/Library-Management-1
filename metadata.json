@@ -1,0 +1,6 @@
+{
+  "name": "Digital Public Library and Book Exchange System",
+  "description": "A community platform to discover, borrow, donate, and exchange books with role-based workflows for students, teachers, and administrators.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

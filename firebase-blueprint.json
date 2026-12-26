@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Library account profile with server-enforced role and status",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "studentId": { "type": "string", "maxLength": 40 },
+        "employeeId": { "type": "string", "maxLength": 40 },
+        "accountRole": { "type": "string", "enum": ["STUDENT", "TEACHER", "ADMIN"] },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "PENDING", "SUSPENDED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "email", "accountRole", "accountStatus", "createdAt"]
+    },
+    "Book": {
+      "title": "Book",
+      "description": "Library catalog item or pending donated book",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "author": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "isbn": { "type": "string", "minLength": 10, "maxLength": 30 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "coverImageUrl": { "type": "string", "maxLength": 400 },
+        "coverTone": { "type": "string", "enum": ["forest", "sage", "slate", "sand"] },
+        "condition": { "type": "string", "enum": ["New", "Like New", "Good", "Fair"] },
+        "availabilityStatus": {
+          "type": "string",
+          "enum": ["PENDING_APPROVAL", "AVAILABLE", "BORROWED", "EXCHANGED", "REJECTED"]
+        },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "availableForExchange": { "type": "boolean" },
+        "popular": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "author",
+        "isbn",
+        "category",
+        "description",
+        "condition",
+        "availabilityStatus",
+        "ownerId",
+        "ownerName",
+        "availableForExchange",
+        "createdAt"
+      ]
+    },
+    "Donation": {
+      "title": "Donation",
+      "description": "Donation submission linked to a book awaiting teacher/admin review",
+      "type": "object",
+      "properties": {
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 160 },
+        "donorId": { "type": "string", "maxLength": 128 },
+        "donorName": { "type": "string", "maxLength": 120 },
+        "approvalStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedByName": { "type": "string", "maxLength": 120 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookId", "bookTitle", "donorId", "donorName", "approvalStatus", "createdAt"]
+    },
+    "BorrowRequest": {
+      "title": "BorrowRequest",
+      "description": "Private student borrowing request and loan record",
+      "type": "object",
+      "properties": {
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 160 },
+        "bookAuthor": { "type": "string", "maxLength": 120 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "REJECTED", "RETURN_REQUESTED", "RETURNED"]
+        },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 120 },
+        "approvedAt": { "type": "string", "format": "date-time" },
+        "dueDate": { "type": "string", "format": "date-time" },
+        "returnedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookId", "bookTitle", "bookAuthor", "studentId", "studentName", "status", "requestedAt"]
+    },
+    "ReturnRecord": {
+      "title": "ReturnRecord",
+      "description": "Physical book return confirmation request",
+      "type": "object",
+      "properties": {
+        "borrowRequestId": { "type": "string", "maxLength": 128 },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 160 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "returnStatus": { "type": "string", "enum": ["PENDING", "CONFIRMED", "REJECTED"] },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "confirmedBy": { "type": "string", "maxLength": 128 },
+        "confirmedByName": { "type": "string", "maxLength": 120 },
+        "returnedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["borrowRequestId", "bookId", "bookTitle", "studentId", "studentName", "returnStatus", "requestedAt"]
+    },
+    "Exchange": {
+      "title": "Exchange",
+      "description": "Peer-to-peer book swap proposal",
+      "type": "object",
+      "properties": {
+        "offeredBookId": { "type": "string", "maxLength": 128 },
+        "offeredBookTitle": { "type": "string", "maxLength": 160 },
+        "requestedBookId": { "type": "string", "maxLength": 128 },
+        "requestedBookTitle": { "type": "string", "maxLength": 160 },
+        "requesterId": { "type": "string", "maxLength": 128 },
+        "requesterName": { "type": "string", "maxLength": 120 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 280 },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REJECTED", "CANCELLED"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "offeredBookId",
+        "offeredBookTitle",
+        "requestedBookId",
+        "requestedBookTitle",
+        "requesterId",
+        "requesterName",
+        "ownerId",
+        "ownerName",
+        "status",
+        "createdAt"
+      ]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User-scoped notification alert",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 400 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "isRead", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Append-only audit trail readable only by admins",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userRole": { "type": "string", "enum": ["STUDENT", "TEACHER", "ADMIN", "SYSTEM"] },
+        "action": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "userRole", "action", "description", "timestamp"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Book rating and review",
+      "type": "object",
+      "properties": {
+        "bookId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string", "minLength": 4, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookId", "userId", "userName", "rating", "comment", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Public contact form inquiry",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles keyed by Firebase Auth UID"
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "Catalog books and pending donation listings"
+    },
+    "/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/Donation" },
+      "description": "Book donation workflow records"
+    },
+    "/borrowRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/BorrowRequest" },
+      "description": "Student borrowing requests and loan due dates"
+    },
+    "/returns/{returnId}": {
+      "schema": { "$ref": "#/entities/ReturnRecord" },
+      "description": "Physical book return confirmation records"
+    },
+    "/exchanges/{exchangeId}": {
+      "schema": { "$ref": "#/entities/Exchange" },
+      "description": "Peer-to-peer book exchange requests"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped notifications"
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Append-only system activity audit logs"
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Public book reviews and ratings"
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Contact inquiries readable by administrators only"
+    }
+  }
+}
